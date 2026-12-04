@@ -16,7 +16,9 @@ export default function Login() {
   if (user) {
     if (user.must_change_password) return <Navigate to="/change-password" replace />;
     const from = loc.state?.from;
-    return <Navigate to={from && from.startsWith(ROLE_HOME[user.role]) ? from : ROLE_HOME[user.role]} replace />;
+    const home = ROLE_HOME[user.role] || '/unauthorized';
+    const target = from && home !== '/unauthorized' && (from === home || from.startsWith(`${home}/`)) ? from : home;
+    return <Navigate to={target} replace />;
   }
 
   async function submit(e) {

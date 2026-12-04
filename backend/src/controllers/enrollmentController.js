@@ -1,11 +1,12 @@
 const enrollmentService = require('../services/enrollmentService');
-const { requireFields, requireUUID } = require('../helpers/validators');
+const AppError = require('../helpers/AppError');
+const { requireFields, requireStringFields, requireUUID } = require('../helpers/validators');
 const { assertCanAccessHalaqa } = require('../helpers/accessControl');
 
 // ── Teachers ────────────────────────────────────────────────────
 async function assignTeacher(req, res) {
   requireUUID(req.params.halaqaId, 'halaqaId');
-  const { teacher_id } = requireFields(req.body, ['teacher_id']);
+  const { teacher_id } = requireStringFields(req.body, ['teacher_id']);
   requireUUID(teacher_id, 'teacher_id');
 
   const result = await enrollmentService.assignTeacher(req.params.halaqaId, teacher_id);
@@ -30,7 +31,7 @@ async function listTeachers(req, res) {
 // ── Students ────────────────────────────────────────────────────
 async function enrollStudent(req, res) {
   requireUUID(req.params.halaqaId, 'halaqaId');
-  const { student_id } = requireFields(req.body, ['student_id']);
+  const { student_id } = requireStringFields(req.body, ['student_id']);
   requireUUID(student_id, 'student_id');
 
   const result = await enrollmentService.enrollStudent(req.params.halaqaId, student_id);
@@ -54,13 +55,13 @@ async function listStudents(req, res) {
 
 async function bulkEnroll(req, res) {
   requireUUID(req.params.halaqaId, 'halaqaId');
-  const { student_ids } = requireFields(req.body, ['student_ids']);
+  const { student_ids } = requireFields(req.body, ['student_ids'], { trim: false });
   if (!Array.isArray(student_ids) || student_ids.length === 0) {
-    throw new (require('../helpers/AppError'))('student_ids must be a non-empty array', 400);
+    throw new AppError('student_ids must be a non-empty array', 400);
   }
-  student_ids.forEach((id) => requireUUID(id, 'student_id'));
+  const uniqueIds = [...new Set(student_ids.map((id) => requireUUID(id, 'student_id')))];
 
-  const result = await enrollmentService.bulkEnrollStudents(req.params.halaqaId, student_ids);
+  const result = await enrollmentService.bulkEnrollStudents(req.params.halaqaId, uniqueIds);
   res.status(201).json({ data: result });
 }
 

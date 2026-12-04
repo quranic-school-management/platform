@@ -1,41 +1,53 @@
 import { api } from './client.js';
 
+async function fetchAllHalaqat() {
+  const items = [];
+  let page = 1;
+  while (true) {
+    const result = await api.get(`/halaqat?page=${page}&limit=100`);
+    const batch = result.halaqat || (Array.isArray(result) ? result : []);
+    items.push(...batch);
+    if (!result.total || items.length >= result.total || batch.length === 0) break;
+    page += 1;
+  }
+  return items;
+}
+
 export const list = async () => {
-  const result = await api.get('/halaqat');
-  // Backend returns { halaqat, total, page, limit } — frontend expects flat array
-  return result.halaqat || result;
+  return fetchAllHalaqat();
 };
 
 export const get = async (id) => {
   const result = await api.get(`/halaqat/${id}`);
-  // Backend getHalaqaDetails returns { id, name, teachers: [{id, full_name, ...}], students: [{id, full_name, ...}] }
-  // Frontend expects teachers[].name and students[].name, plus studentCount and activeSessionId
+  // Backend getHalaqaDetails returns { id, name, description, teachers: [{id, full_name, is_active, ...}], students: [{id, full_name, is_active, ...}] }
   const halaqa = { ...result };
   halaqa.studentCount = halaqa.students?.length || 0;
 
-  // Map full_name → name for teacher/student display compatibility
   if (halaqa.teachers) {
-    halaqa.teachers = halaqa.teachers.map((t) => ({ ...t, name: t.full_name }));
-    // Build teacherIds for HalaqaForm compatibility
+    halaqa.teachers = halaqa.teachers.map((t) => ({
+      ...t,
+      name: t.full_name,
+      active: t.is_active ?? true,
+    }));
     halaqa.teacherIds = halaqa.teachers.map((t) => t.id);
   }
   if (halaqa.students) {
-    halaqa.students = halaqa.students.map((s) => ({ ...s, name: s.full_name }));
+    halaqa.students = halaqa.students.map((s) => ({
+      ...s,
+      name: s.full_name,
+      active: s.is_active ?? true,
+    }));
   }
 
-  // Check for active session
-  try {
-    const active = await api.get(`/sessions/active/${id}`);
-    halaqa.activeSessionId = active?.id || null;
-  } catch {
-    halaqa.activeSessionId = null;
-  }
-
+  halaqa.activeSessionId = null;
   return halaqa;
 };
 
 export const create = async (payload) => {
-  const halaqa = await api.post('/halaqat', { name: payload.name, description: payload.description });
+  const halaqa = await api.post('/halaqat', {
+    name: payload.name,
+    description: payload.description ?? null,
+  });
   // Handle teacher and student enrollment separately
   const failures = [];
   if (payload.teacherIds?.length) {
@@ -58,13 +70,18 @@ export const create = async (payload) => {
     }
   }
   if (failures.length) {
-    throw new Error(`تم إنشاء الحلقة لكن تعذّر إكمال التسجيل: ${failures.join('; ')}`);
+    const err = new Error(`تم إنشاء الحلقة لكن تعذّر إكمال التسجيل: ${failures.join('; ')}`);
+    err.createdHalaqaId = halaqa.id;
+    throw err;
   }
   return halaqa;
 };
 
 export const update = async (id, payload) => {
-  const halaqa = await api.put(`/halaqat/${id}`, { name: payload.name, description: payload.description });
+  const halaqa = await api.put(`/halaqat/${id}`, {
+    name: payload.name,
+    description: payload.description,
+  });
 
   // Sync teachers: get current, then diff
   if (payload.teacherIds !== undefined) {

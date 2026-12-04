@@ -1,25 +1,33 @@
 import { api } from './client.js';
+import * as halaqatService from './halaqatService.js';
+
+async function fetchAllTeachers() {
+  const items = [];
+  let page = 1;
+  while (true) {
+    const result = await api.get(`/users?role=teacher&page=${page}&limit=100`);
+    const batch = result.users || (Array.isArray(result) ? result : []);
+    items.push(...batch);
+    if (!result.total || items.length >= result.total || batch.length === 0) break;
+    page += 1;
+  }
+  return items;
+}
 
 export const list = async () => {
-  const [result, halaqatRes] = await Promise.all([
-    api.get('/users?role=teacher'),
-    api.get('/halaqat'),
+  const [users, halaqatList] = await Promise.all([
+    fetchAllTeachers(),
+    halaqatService.list(),
   ]);
 
-  const users = result.users || result;
-  const halaqatList = halaqatRes.halaqat || (Array.isArray(halaqatRes) ? halaqatRes : []);
-
-  // Map each teacher to the halaqat they teach
+  // Map each teacher to the halaqat they teach directly from GET /api/halaqat
   const teacherHalaqat = new Map();
-  await Promise.all(
-    halaqatList.map(async (h) => {
-      const details = await api.get(`/halaqat/${h.id}`);
-      for (const t of (details.teachers || [])) {
-        if (!teacherHalaqat.has(t.id)) teacherHalaqat.set(t.id, []);
-        teacherHalaqat.get(t.id).push(h.name);
-      }
-    })
-  );
+  for (const h of halaqatList) {
+    for (const t of h.teachers || []) {
+      if (!teacherHalaqat.has(t.id)) teacherHalaqat.set(t.id, []);
+      teacherHalaqat.get(t.id).push(h.name);
+    }
+  }
 
   return users.map((u) => ({
     ...u,

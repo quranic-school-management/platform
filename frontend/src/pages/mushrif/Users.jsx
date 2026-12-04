@@ -18,9 +18,9 @@ function defaultPasswordFor(user) {
   if (m) return `${m[3]}-${m[2]}-${m[1]}`;
   const d = new Date(user.date_of_birth);
   if (isNaN(d.getTime())) return '—';
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const yyyy = d.getUTCFullYear();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
   return `${dd}-${mm}-${yyyy}`;
 }
 
@@ -87,35 +87,85 @@ function AddUser({ kind, onClose, onCreated }) {
   const [name, setName] = useState('');
   const [dob, setDob] = useState('');
   const [halaqaId, setHalaqaId] = useState('');
-  const [err, setErr] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [apiError, setApiError] = useState('');
   const [busy, setBusy] = useState(false);
   const halaqat = useAsync(() => (kind === 'students' ? halaqatService.list() : Promise.resolve([])), [kind]);
   async function submit(e) {
     e.preventDefault();
-    if (!name.trim()) { setErr('الاسم مطلوب'); return; }
-    if (!dob) { setErr('تاريخ الميلاد مطلوب'); return; }
+    const errs = {};
+    if (!name.trim()) errs.name = 'الاسم مطلوب';
+    if (!dob) errs.dob = 'تاريخ الميلاد مطلوب';
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) errs.dob = 'صيغة تاريخ الميلاد غير صالحة';
+    setFieldErrors(errs);
+    setApiError('');
+    if (Object.keys(errs).length) return;
     setBusy(true);
     try {
       const res = kind === 'teachers'
-        ? await teacherService.create({ name, date_of_birth: dob })
-        : await studentService.create({ name, halaqaId, date_of_birth: dob });
+        ? await teacherService.create({ name: name.trim(), date_of_birth: dob })
+        : await studentService.create({ name: name.trim(), halaqaId, date_of_birth: dob });
       onCreated({ username: res.credentials.username, password: res.credentials.password, hint: 'تُعرض مرة واحدة فقط. سلّمها للمستخدم.' });
-    } catch (x) { setErr(x.message); setBusy(false); }
+    } catch (x) {
+      if (x.credentials) {
+        onCreated({
+          username: x.credentials.username,
+          password: x.credentials.password,
+          hint: x.message,
+        });
+        return;
+      }
+      setApiError(x.message);
+      setBusy(false);
+    }
   }
   return (
-    <Modal title={kind === 'teachers' ? 'إضافة معلّم' : 'إضافة طالب'} onClose={onClose}>
+    <Modal title={kind === 'teachers' ? 'إضافة معلّم' : 'إضافة طالب'} onClose={() => !busy && onClose()}>
       <form className="grid gap-6 items-start" noValidate onSubmit={submit}>
-        <Field id="user-name" label="الاسم الكامل" value={name} error={err} onChange={(e) => setName(e.target.value)} />
-        <Field type="date" id="user-dob" label="تاريخ الميلاد (كلمة المرور المؤقتة)" value={dob} required onChange={(e) => setDob(e.target.value)} />
+        {apiError && (
+          <p className="text-danger bg-danger-soft border border-danger rounded-pill py-2 px-3 text-sm font-medium" role="alert">
+            {apiError}
+          </p>
+        )}
+        <Field
+          id="user-name"
+          label="الاسم الكامل"
+          value={name}
+          error={fieldErrors.name}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: '' }));
+          }}
+        />
+        <Field
+          type="date"
+          id="user-dob"
+          label="تاريخ الميلاد (كلمة المرور المؤقتة)"
+          value={dob}
+          error={fieldErrors.dob}
+          required
+          onChange={(e) => {
+            setDob(e.target.value);
+            if (fieldErrors.dob) setFieldErrors((p) => ({ ...p, dob: '' }));
+          }}
+        />
         {kind === 'students' && (
-          <Field as="select" id="user-halaqa" label="الحلقة (اختياري)" value={halaqaId} onChange={(e) => setHalaqaId(e.target.value)}>
-            <option value="">بدون حلقة</option>
+          <Field
+            as="select"
+            id="user-halaqa"
+            label="الحلقة (اختياري)"
+            value={halaqaId}
+            disabled={halaqat.loading}
+            error={halaqat.error ? 'تعذّر تحميل قائمة الحلقات' : ''}
+            onChange={(e) => setHalaqaId(e.target.value)}
+          >
+            <option value="">{halaqat.loading ? 'جارٍ تحميل الحلقات…' : 'بدون حلقة'}</option>
             {(halaqat.data || []).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
           </Field>
         )}
         <div className="flex flex-wrap gap-4 items-end">
-          <button type="submit" className="btn btn-primary" disabled={busy}>إنشاء الحساب</button>
-          <button type="button" className="btn" onClick={onClose}>إلغاء</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'}</button>
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>إلغاء</button>
         </div>
       </form>
     </Modal>

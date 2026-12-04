@@ -4,6 +4,15 @@ const pool = require('../config/db');
 const AppError = require('../helpers/AppError');
 const { JWT_EXPIRES_IN } = require('../config/constants');
 
+function signJwt(payload) {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is not configured');
+  }
+  return jwt.sign(payload, process.env.JWT_SECRET, {
+    expiresIn: JWT_EXPIRES_IN,
+  });
+}
+
 // ── Login ───────────────────────────────────────────────────────
 async function login(username, password) {
   // 1. Find user + their hashed password from auth.users
@@ -40,9 +49,7 @@ async function login(username, password) {
     role: user.role,
     must_change_password: user.must_change_password,
   };
-  const token = jwt.sign(payload, process.env.JWT_SECRET, {
-    expiresIn: JWT_EXPIRES_IN,
-  });
+  const token = signJwt(payload);
 
   return {
     token,
@@ -59,6 +66,7 @@ async function login(username, password) {
 // ── Change password ─────────────────────────────────────────────
 async function changePassword(userId, currentPassword, newPassword) {
   const client = await pool.connect();
+  let inTx = false;
   try {
     // 1. Get current hash
     const { rows } = await client.query(
@@ -75,6 +83,7 @@ async function changePassword(userId, currentPassword, newPassword) {
     const hash = await bcrypt.hash(newPassword, 12);
 
     await client.query('BEGIN');
+    inTx = true;
     await client.query(
       'UPDATE auth.users SET encrypted_password = $1, updated_at = now() WHERE id = $2',
       [hash, userId],
@@ -84,6 +93,7 @@ async function changePassword(userId, currentPassword, newPassword) {
       [userId],
     );
     await client.query('COMMIT');
+    inTx = false;
 
     // 4. Fetch updated profile and issue a fresh JWT so middleware sees must_change_password=false
     const profile = await getProfile(userId);
@@ -93,12 +103,10 @@ async function changePassword(userId, currentPassword, newPassword) {
       role: profile.role,
       must_change_password: profile.must_change_password,
     };
-    const token = jwt.sign(payload, process.env.JWT_SECRET, {
-      expiresIn: JWT_EXPIRES_IN,
-    });
+    const token = signJwt(payload);
     return { token };
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (inTx) await client.query('ROLLBACK');
     throw err;
   } finally {
     client.release();

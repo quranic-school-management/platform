@@ -152,12 +152,12 @@ The frontend should redirect to the change-password screen immediately.
 
 ```json
 {
-  "data": { "message": "Password changed successfully" }
+  "data": { "message": "Password changed successfully", "token": "eyJhbGciOiJIUzI1NiIs..." }
 }
 ```
 
 > [!IMPORTANT]
-> After a successful change, the JWT still carries `must_change_password: true`. The frontend should **re-login** or call `GET /me` to get the updated flag.
+> A fresh JWT with `must_change_password: false` is returned so the client can update its token immediately (or re-login / call `GET /me`).
 
 **Errors:**
 
@@ -229,6 +229,7 @@ Create a new user account. Returns the generated username slug and default passw
       "role": "student",
       "must_change_password": true,
       "is_active": true,
+      "date_of_birth": "2010-03-15",
       "created_at": "2026-11-22T10:00:00.000Z"
     },
     "default_password": "15-03-2010"
@@ -422,7 +423,10 @@ Returns halaqat filtered by the caller's role:
         "created_at": "...",
         "updated_at": "...",
         "student_count": 12,
-        "teacher_count": 2
+        "teacher_count": 2,
+        "teachers": [
+          { "id": "...", "username": "ahmed.k", "full_name": "أحمد كريم" }
+        ]
       }
     ],
     "total": 5,
@@ -433,7 +437,7 @@ Returns halaqat filtered by the caller's role:
 ```
 
 > [!NOTE]
-> `student_count` and `teacher_count` are included for Mushrif and Teacher views. Student view omits them.
+> `student_count` and `teacher_count` are included for Mushrif and Teacher views; `teachers` is included for Mushrif list view. Student view omits them.
 
 ---
 
@@ -453,10 +457,10 @@ Returns the halaqa **with its teachers and students** nested. Teachers and stude
     "created_at": "...",
     "updated_at": "...",
     "teachers": [
-      { "id": "...", "username": "ahmed.k", "full_name": "أحمد كريم", "assigned_at": "..." }
+      { "id": "...", "username": "ahmed.k", "full_name": "أحمد كريم", "is_active": true, "assigned_at": "..." }
     ],
     "students": [
-      { "id": "...", "username": "omar.s", "full_name": "عمر سعيد", "enrolled_at": "..." }
+      { "id": "...", "username": "omar.s", "full_name": "عمر سعيد", "is_active": true, "enrolled_at": "..." }
     ]
   }
 }
@@ -548,6 +552,8 @@ Soft-deletes the halaqa.
 ```
 
 #### `POST /api/halaqat/:halaqaId/students`
+
+Enroll a student into a halaqa. If the student is currently enrolled in another active halaqa, they are transferred (their prior active enrollment is closed automatically).
 
 ```json
 // Request

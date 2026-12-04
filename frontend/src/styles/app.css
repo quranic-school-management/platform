@@ -18,40 +18,39 @@
 /* ── Tailwind Theme Extension ───────────────────────────────────────── */
 @theme {
   /* Brand / Identity */
-  --color-brand: oklch(33% .07 165);
-  --color-brand-hover: oklch(41% .075 165);
-  --color-brand-rule: oklch(45% .06 160);
-  --color-on-brand: oklch(96.5% .016 90);
-  --color-on-brand-muted: oklch(82% .03 150);
+  --color-brand: oklch(33% 0.07 165);
+  --color-brand-hover: oklch(41% 0.075 165);
+  --color-brand-rule: oklch(45% 0.06 160);
+  --color-on-brand: oklch(96.5% 0.016 90);
+  --color-on-brand-muted: oklch(82% 0.03 150);
 
   /* Surface / Paper */
-  --color-paper: oklch(96.5% .016 90);
-  --color-paper-elevated: oklch(99% .006 90);
-  --color-paper-sunken: oklch(92.5% .022 90);
+  --color-paper: oklch(96.5% 0.016 90);
+  --color-paper-elevated: oklch(99% 0.006 90);
+  --color-paper-sunken: oklch(92.5% 0.022 90);
 
   /* Text / Ink */
-  --color-ink: oklch(24% .045 165);
-  --color-muted: oklch(44% .025 165);
+  --color-ink: oklch(24% 0.045 165);
+  --color-muted: oklch(44% 0.025 165);
 
   /* Accent (Gold) */
-  --color-accent: oklch(80% .14 85);
-  --color-accent-hover: oklch(66% .19 40);
-  --color-accent-ink: oklch(24% .045 165);
-  --color-gold-line: oklch(72% .1 85);
+  --color-accent: oklch(80% 0.14 85);
+  --color-accent-hover: oklch(66% 0.19 40);
+  --color-accent-ink: oklch(24% 0.045 165);
+  --color-gold-line: oklch(72% 0.1 85);
 
   /* Semantic */
-  --color-success: oklch(42% .1 155);
-  --color-success-soft: oklch(92% .04 155);
+  --color-success: oklch(42% 0.1 155);
+  --color-success-soft: oklch(92% 0.04 155);
   --color-danger: #8a1c14;
   --color-danger-soft: #fbe9e6;
-  --color-focus: oklch(50% .12 85);
-  --color-rule: oklch(87% .022 90);
+  --color-focus: oklch(50% 0.12 85);
+  --color-rule: oklch(87% 0.022 90);
 
   /* Typography */
   --font-display: Ruwudu, "Noto Naskh Arabic", serif;
   --font-body: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
   --font-quran: Ruwudu, "Noto Naskh Arabic", serif;
-
 
   /* Border Radius */
   --radius-card: 10px;
@@ -59,8 +58,12 @@
   --radius-pill: 6px;
 
   /* Shadows */
-  --shadow-lift: 0 1px 1px oklch(18% .006 60 / .1), 0 24px 44px -20px oklch(18% .006 60 / .42);
-  --shadow-card: 0 1px 3px oklch(18% .006 60 / .08), 0 4px 12px -4px oklch(18% .006 60 / .12);
+  --shadow-lift:
+    0 1px 1px oklch(18% 0.006 60 / 0.1),
+    0 24px 44px -20px oklch(18% 0.006 60 / 0.42);
+  --shadow-card:
+    0 1px 3px oklch(18% 0.006 60 / 0.08),
+    0 4px 12px -4px oklch(18% 0.006 60 / 0.12);
 
   /* Transitions */
   --transition-fast: 120ms ease-out;
@@ -92,18 +95,35 @@ body {
   font-variant-numeric: lining-nums tabular-nums;
 }
 
-h1, h2, h3 {
+h1,
+h2,
+h3 {
   font-family: var(--font-display);
   font-weight: 600;
   line-height: 1.35;
 }
 
-h1 { font-size: 2.25rem; letter-spacing: 0; }
-h2 { font-size: 1.5rem; }
-h3 { font-size: 1.25rem; }
+h1 {
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+  letter-spacing: 0;
+}
+h2 {
+  font-size: clamp(1.25rem, 3vw, 1.5rem);
+}
+h3 {
+  font-size: 1.25rem;
+}
 
-a { color: inherit; }
-a, button, input, select { font: inherit; color: inherit; }
+a {
+  color: inherit;
+}
+a,
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
 
 :focus-visible {
   outline: 3px solid var(--color-focus);
@@ -122,15 +142,21 @@ a, button, input, select { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
   min-height: 48px;
   padding: 0 1.25rem;
+  text-align: center;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-pill);
   background: var(--color-paper-elevated);
   font-weight: 500;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 var(--color-paper-elevated), 0 1px 1px var(--color-rule);
-  transition: transform var(--transition-fast), background-color var(--transition-fast);
+  box-shadow:
+    inset 0 1px 0 var(--color-paper-elevated),
+    0 1px 1px var(--color-rule);
+  transition:
+    transform var(--transition-fast),
+    background-color var(--transition-fast);
 }
 
 .btn:hover {

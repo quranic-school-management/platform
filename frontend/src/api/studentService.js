@@ -1,5 +1,5 @@
-import { api } from './client.js';
-import { getToken } from './client.js';
+import { api, getToken } from './client.js';
+import * as halaqatService from './halaqatService.js';
 
 /** Decode JWT to read the role without verification. */
 function getRole() {
@@ -8,33 +8,44 @@ function getRole() {
   try { return JSON.parse(atob(t.split('.')[1])).role; } catch { return null; }
 }
 
+async function fetchAllStudents(q = '') {
+  const items = [];
+  let page = 1;
+  while (true) {
+    const params = ['role=student', `page=${page}`, 'limit=100'];
+    if (q) params.push(`search=${encodeURIComponent(q)}`);
+    const result = await api.get(`/users?${params.join('&')}`);
+    const batch = result.users || (Array.isArray(result) ? result : []);
+    items.push(...batch);
+    if (!result.total || items.length >= result.total || batch.length === 0) break;
+    page += 1;
+  }
+  return items;
+}
+
 export const list = async ({ q = '', halaqaId = '' } = {}) => {
   const role = getRole();
 
   // Mushrif can query the users endpoint directly, enriched with halaqa enrollment
   if (role === 'mushrif') {
-    const params = ['role=student'];
-    if (q) params.push(`search=${encodeURIComponent(q)}`);
-    const [result, halaqatRes] = await Promise.all([
-      api.get(`/users?${params.join('&')}`),
-      api.get('/halaqat'),
+    const [users, halaqatList] = await Promise.all([
+      fetchAllStudents(q),
+      halaqatService.list(),
     ]);
-
-    const users = result.users || result;
-    const halaqatList = halaqatRes.halaqat || (Array.isArray(halaqatRes) ? halaqatRes : []);
 
     // Build map of studentId -> { id, name } of their enrolled halaqa
     const studentHalaqa = new Map();
     await Promise.all(
       halaqatList.map(async (h) => {
-        const details = await api.get(`/halaqat/${h.id}`);
-        for (const s of (details.students || [])) {
+        if ((h.student_count ?? 1) === 0) return;
+        const students = await api.get(`/halaqat/${h.id}/students`);
+        for (const s of (students || [])) {
           studentHalaqa.set(s.id, { id: h.id, name: h.name });
         }
       })
     );
 
-    return users.map((u) => {
+    let mapped = users.map((u) => {
       const h = studentHalaqa.get(u.id);
       return {
         ...u,
@@ -44,22 +55,24 @@ export const list = async ({ q = '', halaqaId = '' } = {}) => {
         halaqaName: h?.name || null,
       };
     });
+    if (halaqaId) {
+      mapped = mapped.filter((s) => s.halaqaId === halaqaId);
+    }
+    return mapped;
   }
 
   // Teacher: gather students from assigned halaqat
-  const halaqatData = await api.get('/halaqat');
-  const halaqat = halaqatData.halaqat || halaqatData;
+  const halaqat = await halaqatService.list();
 
   const seen = new Map();
   for (const h of halaqat) {
-    let students;
-    students = await api.get(`/halaqat/${h.id}/students`);
+    const students = await api.get(`/halaqat/${h.id}/students`);
     for (const s of students) {
       if (!seen.has(s.id)) {
         seen.set(s.id, {
           ...s,
           name: s.full_name,
-          active: s.is_active,
+          active: s.is_active ?? true,
           halaqaId: h.id,
           halaqaName: h.name,
         });
@@ -68,6 +81,9 @@ export const list = async ({ q = '', halaqaId = '' } = {}) => {
   }
 
   let result = [...seen.values()];
+  if (halaqaId) {
+    result = result.filter((s) => s.halaqaId === halaqaId);
+  }
   if (q) {
     const lower = q.toLowerCase();
     result = result.filter((s) => (s.name || '').toLowerCase().includes(lower) || (s.full_name || '').toLowerCase().includes(lower));
@@ -111,6 +127,7 @@ export const create = async (payload) => {
     halaqaId: null,
     halaqaName: null,
   };
+  const credentials = { username: result.user.username, password: result.default_password };
 
   // If a halaqaId was provided, enroll the student
   if (payload.halaqaId) {
@@ -118,15 +135,18 @@ export const create = async (payload) => {
       await api.post(`/halaqat/${payload.halaqaId}/students`, { student_id: result.user.id });
       student.halaqaId = payload.halaqaId;
     } catch (e) {
-      throw new Error(
+      const err = new Error(
         `تم إنشاء الحساب (${result.user.username}) لكن تعذّر تسجيل الطالب في الحلقة: ${e.message}`,
       );
+      err.credentials = credentials;
+      err.student = student;
+      throw err;
     }
   }
 
   return {
     student,
-    credentials: { username: result.user.username, password: result.default_password },
+    credentials,
   };
 };
 

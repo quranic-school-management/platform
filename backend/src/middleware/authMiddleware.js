@@ -13,7 +13,14 @@ module.exports = asyncHandler(async (req, _res, next) => {
     throw new AppError('Authentication required', 401);
   }
 
-  const token = header.split(' ')[1];
+  const token = header.slice(7).trim();
+  if (!token) {
+    throw new AppError('Authentication required', 401);
+  }
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is not configured');
+  }
+
   let decoded;
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET);

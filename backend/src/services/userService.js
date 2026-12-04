@@ -7,25 +7,35 @@ const { QMS_EMAIL_DOMAIN, SUPABASE_INSTANCE_ID } = require('../config/constants'
 
 // ── Create user ─────────────────────────────────────────────────
 /**
- * Format a Date or date string to DD-MM-YYYY for use as default password.
+ * Format a YYYY-MM-DD string or Date object to DD-MM-YYYY for default password.
  */
 function formatDOBPassword(dob) {
   if (!dob) return null;
+  if (dob instanceof Date) {
+    if (isNaN(dob.getTime())) return null;
+    const dd = String(dob.getDate()).padStart(2, '0');
+    const mm = String(dob.getMonth() + 1).padStart(2, '0');
+    const yyyy = dob.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
   const iso = String(dob).slice(0, 10);
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-  const d = new Date(dob);
-  if (isNaN(d.getTime())) return null;
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const yyyy = d.getUTCFullYear();
-  return `${dd}-${mm}-${yyyy}`;
+  return null;
 }
+
+const USER_SELECT_FIELDS = `
+  id, username, full_name, role, is_active,
+  TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+  must_change_password, created_at, updated_at
+`;
 
 async function createUser({ full_name, role, username: preferredUsername, date_of_birth }) {
   const client = await pool.connect();
+  let inTx = false;
   try {
     await client.query('BEGIN');
+    inTx = true;
 
     // 1. Resolve username
     let username;
@@ -77,14 +87,15 @@ async function createUser({ full_name, role, username: preferredUsername, date_o
     const { rows } = await client.query(
       `INSERT INTO users (id, username, full_name, role, date_of_birth, must_change_password, is_active)
        VALUES ($1, $2, $3, $4, $5, true, true)
-       RETURNING id, username, full_name, role, date_of_birth, must_change_password, is_active, created_at`,
+       RETURNING id, username, full_name, role, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, must_change_password, is_active, created_at`,
       [id, username, full_name, role, date_of_birth],
     );
 
     await client.query('COMMIT');
+    inTx = false;
     return { user: rows[0], default_password: dobPassword };
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (inTx) await client.query('ROLLBACK');
     throw err;
   } finally {
     client.release();
@@ -117,7 +128,8 @@ async function listUsers({ role, is_active, search, page = 1, limit = 50 } = {})
 
   const dataQuery = `
     SELECT u.id, u.username, u.full_name, u.role, u.is_active,
-           u.date_of_birth, u.must_change_password, u.created_at, u.updated_at
+           TO_CHAR(u.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+           u.must_change_password, u.created_at, u.updated_at
     FROM users u
     WHERE ${where}
     ORDER BY u.created_at DESC
@@ -141,8 +153,7 @@ async function listUsers({ role, is_active, search, page = 1, limit = 50 } = {})
 // ── Get by ID ───────────────────────────────────────────────────
 async function getUserById(id) {
   const { rows } = await pool.query(
-    `SELECT id, username, full_name, role, is_active,
-            date_of_birth, must_change_password, created_at, updated_at
+    `SELECT ${USER_SELECT_FIELDS}
      FROM users
      WHERE id = $1 AND deleted_at IS NULL`,
     [id],
@@ -153,6 +164,29 @@ async function getUserById(id) {
 
 // ── Update ──────────────────────────────────────────────────────
 async function updateUser(id, { full_name, role, is_active, date_of_birth }) {
+  if (role !== undefined) {
+    const existing = await getUserById(id);
+    if (existing.role !== role) {
+      const { rows: refs } = await pool.query(
+        `SELECT (
+           EXISTS (SELECT 1 FROM halaqa_teachers WHERE teacher_id = $1)
+           OR EXISTS (SELECT 1 FROM halaqa_students WHERE student_id = $1)
+           OR EXISTS (SELECT 1 FROM sessions WHERE teacher_id = $1)
+           OR EXISTS (SELECT 1 FROM student_attendance WHERE student_id = $1)
+           OR EXISTS (SELECT 1 FROM teacher_attendance WHERE teacher_id = $1)
+           OR EXISTS (SELECT 1 FROM recitation_entries WHERE student_id = $1)
+         ) AS has_refs`,
+        [id],
+      );
+      if (refs[0].has_refs) {
+        throw new AppError(
+          'Cannot change role of a user with existing memberships or activity records',
+          409,
+        );
+      }
+    }
+  }
+
   const fields = [];
   const params = [];
   let idx = 1;
@@ -170,7 +204,7 @@ async function updateUser(id, { full_name, role, is_active, date_of_birth }) {
   const { rows } = await pool.query(
     `UPDATE users SET ${fields.join(', ')}
      WHERE id = $${idx} AND deleted_at IS NULL
-     RETURNING id, username, full_name, role, is_active, date_of_birth, must_change_password, created_at, updated_at`,
+     RETURNING ${USER_SELECT_FIELDS}`,
     params,
   );
 
@@ -180,14 +214,39 @@ async function updateUser(id, { full_name, role, is_active, date_of_birth }) {
 
 // ── Soft-delete ─────────────────────────────────────────────────
 async function deleteUser(id) {
-  const { rows } = await pool.query(
-    `UPDATE users SET deleted_at = now(), is_active = false, updated_at = now()
-     WHERE id = $1 AND deleted_at IS NULL
-     RETURNING id, username`,
-    [id],
-  );
-  if (rows.length === 0) throw new AppError('User not found', 404);
-  return rows[0];
+  const client = await pool.connect();
+  let inTx = false;
+  try {
+    await client.query('BEGIN');
+    inTx = true;
+    const { rows } = await client.query(
+      `UPDATE users SET deleted_at = now(), is_active = false, updated_at = now()
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING id, username`,
+      [id],
+    );
+    if (rows.length === 0) throw new AppError('User not found', 404);
+
+    await client.query(
+      `UPDATE halaqa_teachers SET removed_at = now()
+       WHERE teacher_id = $1 AND removed_at IS NULL`,
+      [id],
+    );
+    await client.query(
+      `UPDATE halaqa_students SET left_at = now()
+       WHERE student_id = $1 AND left_at IS NULL`,
+      [id],
+    );
+
+    await client.query('COMMIT');
+    inTx = false;
+    return rows[0];
+  } catch (err) {
+    if (inTx) await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // ── Reset password (Mushrif action) ─────────────────────────────
@@ -204,20 +263,25 @@ async function resetPassword(userId) {
 
   const hash = await bcrypt.hash(dobPassword, 12);
   const client = await pool.connect();
+  let inTx = false;
   try {
     await client.query('BEGIN');
+    inTx = true;
     await client.query(
       'UPDATE auth.users SET encrypted_password = $1, updated_at = now() WHERE id = $2',
       [hash, userId],
     );
-    await client.query(
-      'UPDATE users SET must_change_password = true, updated_at = now() WHERE id = $1',
+    const { rows } = await client.query(
+      `UPDATE users SET must_change_password = true, updated_at = now()
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING ${USER_SELECT_FIELDS}`,
       [userId],
     );
     await client.query('COMMIT');
-    return { user, default_password: dobPassword };
+    inTx = false;
+    return { user: rows[0] || user, default_password: dobPassword };
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (inTx) await client.query('ROLLBACK');
     throw err;
   } finally {
     client.release();

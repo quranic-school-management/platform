@@ -7,7 +7,7 @@ import { Loading } from "../components/common/States.jsx";
 import { MIN_PASSWORD_LENGTH, ROLE_HOME } from "../components/common/format.js";
 
 export default function ChangePassword() {
-  const { user, loading, refreshUser } = useAuth();
+  const { user, loading, logout, refreshUser } = useAuth();
   const nav = useNavigate();
   const [f, setF] = useState({ current: "", newPwd: "", confirm: "" });
   const [errors, setErrors] = useState({});
@@ -17,13 +17,13 @@ export default function ChangePassword() {
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace />;
   if (!user.must_change_password)
-    return <Navigate to={ROLE_HOME[user.role]} replace />;
+    return <Navigate to={ROLE_HOME[user.role] || "/unauthorized"} replace />;
 
   async function submit(e) {
     e.preventDefault();
     const er = {};
     if (!f.current) er.current = "أدخل كلمة المرور الحالية";
-    if (!f.newPwd || f.newPwd.length < MIN_PASSWORD_LENGTH) {
+    if (!f.newPwd || f.newPwd.trim() === "" || f.newPwd.length < MIN_PASSWORD_LENGTH) {
       er.newPwd = `كلمة المرور الجديدة يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`;
     }
     if (f.newPwd !== f.confirm) er.confirm = "كلمتا المرور غير متطابقتين";
@@ -35,12 +35,17 @@ export default function ChangePassword() {
     setBusy(true);
     try {
       await auth.changePassword(f.current, f.newPwd);
-      await refreshUser();
-      nav(ROLE_HOME[user.role], { replace: true });
+      const updated = await refreshUser();
+      nav(ROLE_HOME[(updated || user).role] || "/unauthorized", { replace: true });
     } catch (x) {
       setError(x.message);
       setBusy(false);
     }
+  }
+
+  async function handleLogout() {
+    await logout();
+    nav("/login", { replace: true });
   }
 
   return (
@@ -104,6 +109,15 @@ export default function ChangePassword() {
         disabled={busy}
       >
         {busy ? "جارٍ التغيير…" : "تغيير كلمة المرور"}
+      </button>
+
+      <button
+        type="button"
+        className="btn w-full text-sm"
+        disabled={busy}
+        onClick={handleLogout}
+      >
+        تسجيل الخروج
       </button>
     </form>
   );

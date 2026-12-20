@@ -4,6 +4,7 @@ const VARIANT = {
   present: "bg-success-soft text-success",
   late: "bg-accent text-accent-ink",
   active: "bg-accent text-accent-ink",
+  completed: "bg-success-soft text-success",
   closed: "bg-success-soft text-success",
 };
 

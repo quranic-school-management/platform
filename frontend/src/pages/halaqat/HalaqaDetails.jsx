@@ -1,21 +1,47 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import * as halaqatService from '../../api/halaqatService.js';
+import { useAuth } from '../../api/AuthContext.jsx';
 import Async from '../../components/common/Async.jsx';
 import DataTable from '../../components/common/DataTable.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import PageHeader from '../../components/common/PageHeader.jsx';
 import Stats from '../../components/common/Stats.jsx';
+import StatusChip from '../../components/common/StatusChip.jsx';
 import useAsync from '../../components/common/useAsync.js';
-import { fmtDate } from '../../components/common/format.js';
+import { fmtDate, fmtTime, ROLE_HOME } from '../../components/common/format.js';
 
-export default function HalaqaDetail() {
+export default function HalaqaDetails() {
   const { id } = useParams();
+  const { user } = useAuth();
   const nav = useNavigate();
-  const st = useAsync(() => halaqatService.get(id), [id]);
+  const isTeacher = user?.role === 'teacher';
+  const isMushrif = user?.role === 'mushrif';
+  const base = ROLE_HOME[user?.role] || '/mushrif';
+  const st = useAsync(async () => {
+    const [halaqa, sessions] = await Promise.all([
+      halaqatService.get(id),
+      halaqatService.sessions(id).catch(() => []),
+    ]);
+    return { halaqa, sessions };
+  }, [id]);
+  const [startBusy, setStartBusy] = useState(false);
+  const [startError, setStartError] = useState('');
   const [delOpen, setDelOpen] = useState(false);
   const [delBusy, setDelBusy] = useState(false);
   const [delError, setDelError] = useState('');
+
+  const startSession = async () => {
+    setStartBusy(true);
+    setStartError('');
+    try {
+      const s = await halaqatService.startSession(id);
+      nav(`/teacher/session/${s.id}`);
+    } catch (e) {
+      setStartError(e.message);
+      setStartBusy(false);
+    }
+  };
 
   const confirmDelete = async () => {
     setDelError('');
@@ -32,25 +58,44 @@ export default function HalaqaDetail() {
   return (
     <div className="grid gap-6 items-start mb-8">
       <Async state={st}>
-        {(halaqa) => (
+        {({ halaqa, sessions }) => (
           <>
             <PageHeader title={halaqa.name} sub={halaqa.description || 'بدون وصف'}>
               <div className="flex flex-wrap gap-3 items-center">
-                <Link className="btn btn-primary no-underline" to={`/mushrif/halaqat/${halaqa.id}/edit`}>
-                  تعديل الحلقة
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => { setDelError(''); setDelOpen(true); }}
-                >
-                  حذف
-                </button>
-                <Link className="btn no-underline" to="/mushrif/halaqat">
+                {isTeacher && (halaqa.activeSessionId ? (
+                  <Link className="btn btn-primary no-underline grid place-items-center" to={`/teacher/session/${halaqa.activeSessionId}`}>
+                    متابعة الجلسة
+                  </Link>
+                ) : (
+                  <button type="button" className="btn btn-primary" onClick={startSession} disabled={startBusy}>
+                    {startBusy ? 'جارٍ البدء…' : 'بدء جلسة جديدة'}
+                  </button>
+                ))}
+                {isMushrif && (
+                  <>
+                    <Link className="btn btn-primary no-underline" to={`/mushrif/halaqat/${halaqa.id}/edit`}>
+                      تعديل الحلقة
+                    </Link>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => { setDelError(''); setDelOpen(true); }}
+                    >
+                      حذف
+                    </button>
+                  </>
+                )}
+                <Link className="btn no-underline" to={`${base}/halaqat`}>
                   العودة إلى الحلقات
                 </Link>
               </div>
             </PageHeader>
+
+            {startError && (
+              <p className="text-danger bg-danger-soft border border-danger rounded-pill py-2 px-3 font-medium" role="alert">
+                {startError}
+              </p>
+            )}
 
             <Stats
               items={[
@@ -102,7 +147,23 @@ export default function HalaqaDetail() {
               />
             </section>
 
-            {delOpen && (
+            <section className="bg-paper-elevated border border-rule rounded-card p-4 overflow-x-auto grid gap-3">
+              <h2>الجلسات السابقة</h2>
+              <DataTable
+                rows={sessions}
+                empty="لا توجد جلسات بعد"
+                columns={[
+                  { label: 'التاريخ', render: (s) => fmtDate(s.date) },
+                  { label: 'المعلّم', render: (s) => s.teacherName },
+                  { label: 'البداية', render: (s) => fmtTime(s.startedAt) },
+                  { label: 'النهاية', render: (s) => fmtTime(s.endedAt) },
+                  { label: 'الحالة', render: (s) => <StatusChip status={s.status} /> },
+                  { label: '', render: (s) => <Link className="underline" to={`${base}/session/${s.id}`}>عرض</Link> },
+                ]}
+              />
+            </section>
+
+            {isMushrif && delOpen && (
               <Modal
                 title="حذف الحلقة؟"
                 onClose={() => !delBusy && setDelOpen(false)}

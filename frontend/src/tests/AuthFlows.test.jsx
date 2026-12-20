@@ -172,6 +172,10 @@ describe('Auth & Routing Flows (S1-01, S1-02)', () => {
           body: { data: { message: 'Password changed successfully', token: freshToken } },
         };
       },
+      'GET /halaqat?page=1&limit=100': {
+        status: 200,
+        body: { data: { halaqat: [], total: 0, page: 1, limit: 100 } },
+      },
     });
 
     render(
@@ -194,7 +198,7 @@ describe('Auth & Routing Flows (S1-01, S1-02)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تغيير كلمة المرور' }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('loc')).toHaveTextContent('/unauthorized');
+      expect(screen.getByTestId('loc')).toHaveTextContent('/teacher/halaqat');
     });
     expect(screen.getByRole('button', { name: 'تسجيل الخروج' })).toBeInTheDocument();
   });

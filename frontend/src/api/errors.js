@@ -40,6 +40,14 @@ const EXACT_TRANSLATIONS = {
   'Invalid date_of_birth': 'تاريخ الميلاد غير صالح',
   'No fields to update': 'لا توجد حقول للتحديث',
   'Route not found': 'المسار المطلوب غير موجود',
+  'You are not assigned to this halaqa': 'لست معيّنًا في هذه الحلقة',
+  'This halaqa already has an active session': 'توجد جلسة جارية بالفعل لهذه الحلقة',
+  'Active session not found': 'لا توجد جلسة جارية',
+  'Session not found': 'الجلسة غير موجودة',
+  'Attendance can only be modified in an active session': 'لا يمكن تعديل الحضور إلا في جلسة جارية',
+  'entries must be a non-empty array': 'يجب إرسال قائمة غير فارغة من سجلات الحضور',
+  'Student attendance record not found. Is this student enrolled?': 'سجل حضور الطالب غير موجود. هل الطالب مسجّل في هذه الحلقة؟',
+  'Teacher not found': 'المعلّم غير موجود',
   'Internal Server Error': 'حدث خطأ في الخادم. يرجى المحاولة لاحقاً.',
 };
 

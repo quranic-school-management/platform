@@ -39,7 +39,13 @@ export const get = async (id) => {
     }));
   }
 
-  halaqa.activeSessionId = null;
+  // Check for active session (safe fallback keeps Sprint 1 flows/tests working)
+  try {
+    const active = await api.get(`/sessions/active/${id}`);
+    halaqa.activeSessionId = active?.id || null;
+  } catch {
+    halaqa.activeSessionId = null;
+  }
   return halaqa;
 };
 
